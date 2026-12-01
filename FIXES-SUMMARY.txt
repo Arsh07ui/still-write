@@ -1,0 +1,29 @@
+STILL WRITE FIXES
+
+1. CUSTOM FOCUS TIMER
+Previous behaviour was limited in two places:
+- Settings exposed only 5, 15, 25 and 50 minute select options.
+- Workspace normalization reset all other values to 25.
+The replacement uses a numeric input from 1 to 240 minutes and persists the selected value.
+
+2. SAVE FAILED
+The previous feature pack provided storage.cjs but only a short integration snippet. If the app main process did not require storage.cjs or the BrowserWindow did not use the matching preload, the renderer IPC call could fail.
+The replacement includes a complete Electron main process, preload, and storage handler. IPC handlers are registered before the BrowserWindow loads the renderer.
+
+3. BETTER SAVE DIAGNOSTICS
+The UI now displays the underlying error message in the Save failed toast. This helps distinguish missing IPC registration, file permission errors, and storage failures.
+
+4. MORE ROBUST STORAGE
+- Electron app-data JSON file storage, not localStorage.
+- Serialized writes to avoid save races.
+- Unique temporary file for each atomic write.
+- Previous valid workspace backup.
+- Browser preview fallback retained for Vite-only testing (subject to browser storage limits).
+
+5. CLEANER PROJECT
+The standalone project has one consolidated StillWriteApp.tsx UI, an App.tsx wrapper, Electron main/preload/storage files, and no unused legacy component directory.
+
+VALIDATION
+- TypeScript/TSX syntax parsing passed for the renderer files.
+- Node syntax checks passed for main.cjs, preload.cjs and storage.cjs.
+- A full npm dependency install/build could not be completed in this environment because the npm package download timed out. Run `npm install` then `npm run build` on your PC before relying on the installer.

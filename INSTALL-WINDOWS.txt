@@ -1,0 +1,52 @@
+STILL WRITE — WINDOWS INSTALLATION
+
+1. Extract still-write-fixed-project.zip to a normal writable folder, for example:
+   D:\Projects\still-write-fixed
+
+2. Install Node.js 22 LTS (22.12 or later). Open a NEW PowerShell window and check:
+   node -v
+   npm -v
+
+3. In PowerShell, change to the folder that contains package.json:
+   cd D:\Projects\still-write-fixed
+
+4. Install dependencies:
+   npm install
+
+5. Run the desktop app (this starts Vite AND Electron):
+   npm run dev
+
+   IMPORTANT: Use `npm run dev` for the desktop app. Running only `vite` opens a browser preview and uses browser localStorage fallback instead of the Electron disk store.
+
+   Closing the Still Write window hides it to the system tray. Reminders continue while the app is running there. To fully stop it, use the Still Write tray menu and choose Quit Still Write. Reminders cannot fire at their exact due time after the app has been fully quit.
+
+6. Test a custom timer:
+   - Open Settings in Still Write.
+   - Under Focus session length, enter a value such as 37.
+   - Click Apply.
+   - The timer should reset to 37:00.
+   - Click Start, Pause, Resume and Reset to test it.
+   - Valid values are whole minutes from 1 through 240.
+
+7. Test saving:
+   - Create a document and type text.
+   - Wait for Saved locally, or press Ctrl+S.
+   - Close and reopen the app.
+   - Confirm your text is still present.
+   - To test saving errors, inspect the red Save failed toast; it now includes the underlying error.
+
+8. Build a Windows installer after development tests pass:
+   npm run dist:win
+
+9. Find the installer in:
+   release\Still Write Setup 1.0.0.exe
+
+DATA LOCATION
+The Electron main process stores data using app.getPath('userData'):
+- still-write-data.json
+- still-write-data.backup.json
+
+Keep a copy of both files when making manual backups. Close Still Write before copying them.
+
+IMPORTANT PROJECT CLEANUP
+This is a clean replacement project. It consolidates the UI into StillWriteApp.tsx, with App.tsx as the React entry component. The older Sidebar.tsx, WorkspaceHeader.tsx, WritingEditor.tsx and StatusBar.tsx are not needed by this version. Keep your original project folder as a backup until the replacement has been tested and your documents are confirmed.

@@ -33,6 +33,7 @@
     "appId": "com.stillwrite.desktop",
     "productName": "Still Write",
     "asar": true,
+    "electronLanguages": ["en-US"],
     "files": [
       "dist/**/*",
       "electron/**/*",

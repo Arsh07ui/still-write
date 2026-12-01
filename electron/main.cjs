@@ -94,6 +94,7 @@ function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#0d1017',
     title: 'Still Write',
+    icon: path.join(__dirname, 'app-icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -137,8 +138,7 @@ function showMainWindow() {
 }
 
 function createTray() {
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect x="2" y="2" width="28" height="28" rx="9" fill="#8175e8"/><path d="M10 22 21.7 10.3l2 2L12 24h-2zM19.8 12.2l2-2 2 2-2 2z" fill="#fff"/></svg>'
-  const icon = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`)
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'app-icon.png'))
   tray = new Tray(icon)
   tray.setToolTip('Still Write is running')
   tray.setContextMenu(Menu.buildFromTemplate([

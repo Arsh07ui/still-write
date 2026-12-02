@@ -1,6 +1,6 @@
 {
   "name": "still-write",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "An offline-first desktop writing space with documents, reminders, memories and focus tools.",
   "main": "electron/main.cjs",
@@ -33,7 +33,9 @@
     "appId": "com.stillwrite.desktop",
     "productName": "Still Write",
     "asar": true,
-    "electronLanguages": ["en-US"],
+    "electronLanguages": [
+      "en-US"
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -44,7 +46,9 @@
     },
     "win": {
       "icon": "electron/app-icon.ico",
-      "target": ["nsis"]
+      "target": [
+        "nsis"
+      ]
     },
     "nsis": {
       "oneClick": false,

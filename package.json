@@ -50,6 +50,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Still Write",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     }

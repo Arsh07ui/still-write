@@ -9,6 +9,7 @@ declare global {
       exportText: (payload: { fileName: string; content: string }) => Promise<{ canceled: boolean; filePath?: string }>
       showNotification: (payload: NotificationPayload) => Promise<NotificationResult>
       onNotification: (callback: (payload: NotificationPayload) => void) => () => void
+      onNotificationDismissed: (callback: (payload: NotificationPayload) => void) => () => void
     }
   }
 }

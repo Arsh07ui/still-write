@@ -4,6 +4,10 @@ const path = require('node:path')
 // Register IPC handlers before the renderer asks for workspace data.
 const { markDueReminders } = require('./storage.cjs')
 
+// This must be set before windows or notifications are created so Windows shows
+// the Still Write identity instead of Electron in its notification UI.
+app.setAppUserModelId('com.stillwrite.desktop')
+
 const REMINDER_CHECK_INTERVAL = 10_000
 const pendingReminderEvents = []
 const activeNotifications = new Set()
@@ -15,7 +19,9 @@ let isQuitting = false
 function validNotificationPayload(payload) {
   return payload && typeof payload === 'object' &&
     typeof payload.title === 'string' && payload.title.length > 0 && payload.title.length <= 100 &&
-    typeof payload.body === 'string' && payload.body.length <= 500
+    typeof payload.body === 'string' && payload.body.length <= 500 &&
+    (payload.reminderId === undefined || typeof payload.reminderId === 'string') &&
+    (payload.notificationId === undefined || typeof payload.notificationId === 'string')
 }
 
 ipcMain.handle('still-write:show-notification', async (event, payload) => {
@@ -34,17 +40,24 @@ ipcMain.handle('still-write:show-notification', async (event, payload) => {
 })
 
 function showNativeNotification(payload) {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'app-icon.png'))
   const notification = new Notification({
     title: payload.title,
     body: payload.body,
+    icon: icon.isEmpty() ? undefined : icon,
     timeoutType: 'never'
   })
   activeNotifications.add(notification)
-  notification.on('close', () => activeNotifications.delete(notification))
-  notification.on('click', () => {
+  let dismissed = false
+  const dismiss = () => {
+    if (dismissed) return
+    dismissed = true
     activeNotifications.delete(notification)
-    showMainWindow()
-  })
+    publishNotificationDismissal(payload)
+  }
+  notification.on('close', dismiss)
+  // Clicking a notification should acknowledge it without bringing the editor forward.
+  notification.on('click', dismiss)
   notification.show()
 }
 
@@ -54,6 +67,11 @@ function publishReminderToRenderer(payload) {
     return
   }
   mainWindow.webContents.send('still-write:notification-fired', payload)
+}
+
+function publishNotificationDismissal(payload) {
+  if (!mainWindow || mainWindow.isDestroyed() || !rendererReady) return
+  mainWindow.webContents.send('still-write:notification-dismissed', payload)
 }
 
 ipcMain.on('still-write:renderer-ready', event => {
@@ -72,7 +90,8 @@ async function deliverDueReminders() {
       const payload = {
         title: 'Still Write reminder',
         body,
-        reminderId: reminder.id
+        reminderId: reminder.id,
+        notificationId: reminder.id
       }
       if (desktopNotifications && Notification.isSupported()) showNativeNotification(payload)
       publishReminderToRenderer(payload)
@@ -90,9 +109,10 @@ function createWindow() {
     height: 900,
     minWidth: 1000,
     minHeight: 680,
-    show: false,
+    // Show the light app shell immediately instead of waiting for the renderer.
+    show: true,
     autoHideMenuBar: true,
-    backgroundColor: '#0d1017',
+    backgroundColor: '#f6f2e9',
     title: 'Still Write',
     icon: path.join(__dirname, 'app-icon.png'),
     webPreferences: {
@@ -113,8 +133,6 @@ function createWindow() {
     mainWindow = null
     rendererReady = false
   })
-
-  mainWindow.once('ready-to-show', () => mainWindow.show())
 
   if (isDevelopment) {
     mainWindow.loadURL('http://127.0.0.1:5173')
@@ -150,7 +168,6 @@ function createTray() {
 }
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.stillwrite.desktop')
   createWindow()
   createTray()
   void deliverDueReminders()

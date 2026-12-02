@@ -31,6 +31,7 @@ import type {
   AppView,
   HistoryVersion,
   MemoryEntry,
+  NotificationPayload,
   Reminder,
   SaveStatus,
   ThemeMode,
@@ -43,6 +44,8 @@ const LEGACY_DRAFT_KEY = 'still-write-draft'
 const MAX_HISTORY = 30
 const AUTOSAVE_DELAY = 800
 const SNAPSHOT_INTERVAL = 60_000
+
+type ActiveAlert = NotificationPayload & { id: string }
 
 function makeId() {
   return crypto.randomUUID()
@@ -70,7 +73,7 @@ function defaultWorkspace(): WorkspaceData {
     reminders: [],
     settings: {
       autosave: true,
-      theme: 'dark',
+      theme: 'light',
       focusMinutes: 25,
       fontSize: 18,
       lineWidth: 'comfortable',
@@ -149,7 +152,7 @@ function normalizeWorkspace(value: unknown): WorkspaceData | null {
     : []
 
   const rawSettings = isRecord(value.settings) ? value.settings : {}
-  const theme: ThemeMode = rawSettings.theme === 'light' ? 'light' : 'dark'
+  const theme: ThemeMode = rawSettings.theme === 'dark' ? 'dark' : 'light'
   // Allow any whole-minute focus duration from 1 to 240 minutes.
   const requestedFocusMinutes = Number(rawSettings.focusMinutes)
   const focusMinutes = Number.isInteger(requestedFocusMinutes) &&
@@ -217,7 +220,7 @@ async function loadWorkspace(): Promise<WorkspaceData> {
         settings: {
           ...base.settings,
           autosave: localStorage.getItem('autosave') !== 'false',
-          theme: localStorage.getItem('still-write-theme') === 'light' ? 'light' : 'dark'
+          theme: localStorage.getItem('still-write-theme') === 'dark' ? 'dark' : 'light'
         }
       }
     }
@@ -272,7 +275,8 @@ export default function StillWriteApp() {
   const [focusMode, setFocusMode] = useState(false)
   const [query, setQuery] = useState('')
   const [toast, setToast] = useState('')
-  const [activeAlerts, setActiveAlerts] = useState<Array<{ title: string; body: string }>>([])
+  const [activeAlerts, setActiveAlerts] = useState<ActiveAlert[]>([])
+  const activeAlertsRef = useRef<ActiveAlert[]>([])
   const activeAlert = activeAlerts[0] ?? null
   const [selectedText, setSelectedText] = useState('')
   const [pendingMemoryText, setPendingMemoryText] = useState<string | null>(null)
@@ -280,11 +284,33 @@ export default function StillWriteApp() {
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const notificationAudioRef = useRef<HTMLAudioElement | null>(null)
 
-  const activateAlarm = useCallback(async (title: string, body: string) => {
+  const dismissAlarm = useCallback((notificationId?: string) => {
+    const current = activeAlertsRef.current
+    const next = notificationId
+      ? current.filter(alert => alert.id !== notificationId)
+      : current.slice(1)
+
+    activeAlertsRef.current = next
+    setActiveAlerts(next)
+
+    if (next.length > 0) return
+    const audio = notificationAudioRef.current
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
+      audio.loop = false
+    }
+  }, [])
+
+  const activateAlarm = useCallback(async (payload: NotificationPayload) => {
     const settings = workspaceRef.current.settings
     if (!settings.desktopNotifications) return
+    const id = payload.notificationId ?? payload.reminderId ?? `${payload.title}:${payload.body}`
 
-    setActiveAlerts(current => [...current, { title, body }])
+    if (activeAlertsRef.current.some(alert => alert.id === id)) return
+    const next = [...activeAlertsRef.current, { ...payload, id }]
+    activeAlertsRef.current = next
+    setActiveAlerts(next)
 
     if (settings.notificationSound) {
       try {
@@ -303,9 +329,10 @@ export default function StillWriteApp() {
 
   const sendNotification = useCallback(async (title: string, body: string) => {
     if (!workspaceRef.current.settings.desktopNotifications) return
-    await activateAlarm(title, body)
+    const payload: NotificationPayload = { title, body, notificationId: makeId() }
+    await activateAlarm(payload)
     if (window.stillWrite) {
-      const result = await window.stillWrite.showNotification({ title, body })
+      const result = await window.stillWrite.showNotification(payload)
       if (!result.shown && result.reason === 'unsupported') setToast('Desktop notifications are not supported on this device.')
       return
     }
@@ -478,7 +505,7 @@ export default function StillWriteApp() {
     if (!ready) return
 
     if (window.stillWrite) {
-      return window.stillWrite.onNotification(payload => {
+      const unsubscribeNotification = window.stillWrite.onNotification(payload => {
         if (payload.reminderId) {
           const notifiedAt = Date.now()
           const next = {
@@ -491,9 +518,23 @@ export default function StillWriteApp() {
           }
           workspaceRef.current = next
           setWorkspace(next)
+          // The main process records delivery first. This renderer write keeps the
+          // open window in sync and makes a duplicate delivery harmless.
+          void writeWorkspace(next).catch(error => {
+            console.error('Could not persist reminder delivery state:', error)
+          })
         }
-        void activateAlarm(payload.title, payload.body)
+        void activateAlarm(payload)
       })
+
+      const unsubscribeDismissal = window.stillWrite.onNotificationDismissed(payload => {
+        dismissAlarm(payload.notificationId ?? payload.reminderId)
+      })
+
+      return () => {
+        unsubscribeNotification()
+        unsubscribeDismissal()
+      }
     }
 
     const checkReminders = () => {
@@ -527,7 +568,7 @@ export default function StillWriteApp() {
     checkReminders()
     const interval = window.setInterval(checkReminders, 10_000)
     return () => window.clearInterval(interval)
-  }, [ready, sendNotification, activateAlarm])
+  }, [ready, sendNotification, activateAlarm, dismissAlarm])
 
   const testNotificationSound = async () => {
     const settings = workspaceRef.current.settings
@@ -545,17 +586,6 @@ export default function StillWriteApp() {
     } catch (error) {
       console.warn('Notification sound could not be played:', error)
       setToast('Could not play notification sound. Try clicking the button again.')
-    }
-  }
-
-  const dismissAlarm = () => {
-    setActiveAlerts(current => current.slice(1))
-    if (activeAlerts.length > 1) return
-    const audio = notificationAudioRef.current
-    if (audio) {
-      audio.pause()
-      audio.currentTime = 0
-      audio.loop = false
     }
   }
 
@@ -821,7 +851,7 @@ export default function StillWriteApp() {
             <div><strong>Still Write</strong><small>A place for your thoughts</small></div>
           </div>
 
-          <div className="sw-section-label">WORKSPACE</div>
+            <div className="sw-section-label">Workspace</div>
           <nav className="sw-nav">
             <button className={view === 'write' ? 'active' : ''} onClick={() => setView('write')}><PenLine size={17} /> Write</button>
             <button className={view === 'remember' ? 'active' : ''} onClick={() => setView('remember')}><Brain size={17} /> Remember <span className="sw-count">{workspace.memories.length}</span></button>
@@ -830,7 +860,7 @@ export default function StillWriteApp() {
           </nav>
 
           <div className="sw-documents-heading">
-            <span>MY DOCUMENTS</span>
+            <span>Documents</span>
             <button className="sw-icon-button" title="New document" onClick={createNewDocument}><Plus size={17} /></button>
           </div>
           <label className="sw-search"><Search size={14} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Find a document" /></label>
@@ -1036,7 +1066,7 @@ export default function StillWriteApp() {
 
       {toast && <div className="sw-toast" role="status"><CheckCircle2 size={17} />{toast}<button onClick={() => setToast('')}><X size={15} /></button></div>}
       {pendingMemoryText !== null && <div className="sw-dialog-backdrop"><section className="sw-dialog" role="dialog" aria-modal="true" aria-labelledby="sw-memory-dialog-title"><h2 id="sw-memory-dialog-title">Save to Remember</h2><p className="sw-dialog-hint">This passage will be saved with the current document.</p><blockquote>{pendingMemoryText}</blockquote><label htmlFor="sw-memory-note">Optional note</label><textarea id="sw-memory-note" value={memoryNoteDraft} onChange={event => setMemoryNoteDraft(event.target.value)} placeholder="Add a note to help you remember why this matters." autoFocus /><div className="sw-dialog-actions"><button className="sw-button secondary" onClick={() => setPendingMemoryText(null)}>Cancel</button><button className="sw-button primary" onClick={confirmSaveMemory}><Lightbulb size={15} /> Save memory</button></div></section></div>}
-      {activeAlert && <section className="sw-alarm-alert" role="alertdialog" aria-label="Reminder alarm"><div className="sw-alarm-icon"><AlarmClock size={20} /></div><div className="sw-alarm-copy"><strong>{activeAlert.title}</strong><p>{activeAlert.body}</p><small>{workspace.settings.notificationSound ? 'Sound will continue until you stop the alarm.' : 'Alert stays visible until you dismiss it.'}</small></div><button className="sw-button primary" onClick={dismissAlarm}>Stop alarm</button></section>}
+      {activeAlert && <section className="sw-alarm-alert" role="alertdialog" aria-label="Reminder alarm"><div className="sw-alarm-icon"><AlarmClock size={20} /></div><div className="sw-alarm-copy"><strong>{activeAlert.title}</strong><p>{activeAlert.body}</p><small>{workspace.settings.notificationSound ? 'Sound will continue until you stop the alarm.' : 'Alert stays visible until you dismiss it.'}</small></div><button className="sw-button primary" onClick={() => dismissAlarm(activeAlert.id)}>Stop alarm</button></section>}
     </div>
   )
 }

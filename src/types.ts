@@ -48,7 +48,12 @@ export type WorkspaceSettings = {
   notificationVolume: number
 }
 
-export type NotificationPayload = { title: string; body: string; reminderId?: string }
+export type NotificationPayload = {
+  title: string
+  body: string
+  reminderId?: string
+  notificationId?: string
+}
 export type NotificationResult = { shown: boolean; reason?: 'unsupported' | 'unavailable' }
 
 export type WorkspaceData = {
